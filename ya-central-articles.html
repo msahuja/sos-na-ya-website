@@ -91,8 +91,8 @@
       <label for="f-author">Your Name</label>
       <input type="text" id="f-author" required maxlength="80">
 
-      <label for="f-image">Image URL <span style="font-weight:400; color:rgba(28,26,46,0.4);">(optional)</span></label>
-      <input type="url" id="f-image" placeholder="https://...">
+      <label for="f-image">Photo <span style="font-weight:400; color:rgba(28,26,46,0.4);">(optional, max 5MB)</span></label>
+      <input type="file" id="f-image" accept="image/*">
 
       <label for="f-body">Article</label>
       <textarea id="f-body" required maxlength="8000"></textarea>
@@ -177,8 +177,8 @@ document.getElementById('articleForm').addEventListener('submit', async (e) => {
 
   const title = document.getElementById('f-title').value.trim();
   const author_name = document.getElementById('f-author').value.trim();
-  const image_url = document.getElementById('f-image').value.trim() || null;
   const body = document.getElementById('f-body').value.trim();
+  const file = document.getElementById('f-image').files[0] || null;
 
   if(!title || !author_name || !body){
     msgEl.className = 'form-msg error';
@@ -186,8 +186,29 @@ document.getElementById('articleForm').addEventListener('submit', async (e) => {
     return;
   }
 
+  if(file && file.size > 5 * 1024 * 1024){
+    msgEl.className = 'form-msg error';
+    msgEl.textContent = 'That photo is over 5MB — please choose a smaller one.';
+    return;
+  }
+
   btn.disabled = true;
   btn.textContent = 'Publishing…';
+
+  let image_url = null;
+  if(file){
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+    const path = `${crypto.randomUUID()}.${ext}`;
+    const { error: uploadError } = await sb.storage.from('article-images').upload(path, file);
+    if(uploadError){
+      btn.disabled = false;
+      btn.textContent = 'Publish Article';
+      msgEl.className = 'form-msg error';
+      msgEl.textContent = 'Could not upload the photo. Please try again.';
+      return;
+    }
+    image_url = sb.storage.from('article-images').getPublicUrl(path).data.publicUrl;
+  }
 
   const { error } = await sb.from('ya_central_articles').insert([{ title, author_name, image_url, body }]);
 
