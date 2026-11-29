@@ -46,6 +46,24 @@
 
   .status{font-size:13px; color:rgba(28,26,46,0.5); padding:20px 0; text-align:center;}
   .locked{text-align:center; padding:80px 20px; font-size:14px; color:rgba(28,26,46,0.6);}
+
+  .edit-form label{display:block; font-size:12px; font-weight:700; color:rgba(28,26,46,0.65); margin-bottom:4px;}
+  .edit-form input[type=text], .edit-form textarea{
+    width:100%; border:1px solid rgba(28,26,46,0.15); border-radius:7px; padding:8px 10px;
+    font-family:inherit; font-size:13.5px; color:#1C1A2E; margin-bottom:12px;
+  }
+  .edit-form textarea{min-height:140px; resize:vertical;}
+  .edit-form input:focus, .edit-form textarea:focus{outline:none; border-color:#5B4FC7;}
+  .edit-header-preview{max-width:160px; max-height:100px; object-fit:cover; border-radius:6px; display:block; margin-bottom:8px;}
+  .edit-photo-row{margin-bottom:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+  .insert-photo-btn{
+    background:#fff; color:#5B4FC7; border:1px solid rgba(91,79,199,0.35); border-radius:7px;
+    padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit;
+  }
+  .insert-photo-btn:hover{background:rgba(91,79,199,0.06);}
+  .insert-photo-btn:disabled{opacity:0.6; cursor:not-allowed;}
+  .remove-photo-link{font-size:12px; color:#B54545; background:none; border:none; cursor:pointer; font-family:inherit; padding:0;}
+  .save-btn{background:#5B4FC7 !important; color:#fff !important; border-color:#5B4FC7 !important;}
 </style>
 </head>
 <body>
@@ -72,6 +90,11 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Simple speed-bump, NOT real security -- change this to whatever you like.
 const ADMIN_PASSPHRASE = 'yacentral2026';
 
+let allArticles = [];
+let editingId = null;
+let editInlineImages = [];
+let editRemoveHeaderImage = false;
+
 function escapeHtml(str){
   const d = document.createElement('div');
   d.textContent = str;
@@ -82,6 +105,19 @@ function fmtDate(iso){
   return new Date(iso).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'});
 }
 
+// Replaces [[photo:N]] markers with the actual uploaded image at that spot in the text.
+function renderBodyHtml(body, inlineImages){
+  inlineImages = inlineImages || [];
+  return body.split(/(\[\[photo:\d+\]\])/g).map(part => {
+    const m = part.match(/^\[\[photo:(\d+)\]\]$/);
+    if(m){
+      const url = inlineImages[Number(m[1])];
+      return url ? `<img src="${escapeHtml(url)}" alt="" style="max-width:100%;border-radius:6px;margin:8px 0;display:block;">` : '';
+    }
+    return escapeHtml(part);
+  }).join('');
+}
+
 function renderArticle(a){
   const img = a.image_url ? `<img src="${escapeHtml(a.image_url)}" alt="" onerror="this.style.display='none';">` : '';
   const hiddenTag = a.hidden ? '<span class="hidden-tag">Hidden</span>' : '';
@@ -90,8 +126,9 @@ function renderArticle(a){
       ${img}
       <div class="meta">${escapeHtml(a.author_name)} &middot; ${fmtDate(a.created_at)}${hiddenTag}</div>
       <h3>${escapeHtml(a.title)}</h3>
-      <div class="body">${escapeHtml(a.body)}</div>
+      <div class="body">${renderBodyHtml(a.body, a.inline_images)}</div>
       <div class="actions">
+        <button onclick="startEdit('${a.id}')">Edit</button>
         <button onclick="copyLink('${a.id}')">Copy Link</button>
         <button onclick="toggleHidden('${a.id}', ${!a.hidden})">${a.hidden ? 'Unhide' : 'Hide'}</button>
         <button class="danger" onclick="deleteArticle('${a.id}')">Delete</button>
@@ -100,9 +137,179 @@ function renderArticle(a){
   `;
 }
 
-async function loadArticles(){
+function renderEditForm(a){
+  const headerPreview = (a.image_url && !editRemoveHeaderImage)
+    ? `<img class="edit-header-preview" id="edit-header-preview-${a.id}" src="${escapeHtml(a.image_url)}" alt="">
+       <button type="button" class="remove-photo-link" onclick="removeHeaderImage('${a.id}')">Remove photo</button>`
+    : `<span style="font-size:12.5px;color:rgba(28,26,46,0.5);">No header photo${a.image_url ? ' (will be removed on save)' : ''}</span>`;
+
+  return `
+    <div class="article editing" data-id="${a.id}">
+      <div class="edit-form">
+        <label>Title</label>
+        <input type="text" id="edit-title-${a.id}" maxlength="140">
+
+        <label>Author</label>
+        <input type="text" id="edit-author-${a.id}" maxlength="80">
+
+        <label>Header Photo</label>
+        <div class="edit-photo-row">
+          ${headerPreview}
+        </div>
+        <input type="file" id="edit-header-file-${a.id}" accept="image/*" style="margin-bottom:12px;">
+
+        <label>Article</label>
+        <textarea id="edit-body-${a.id}" maxlength="50000"></textarea>
+
+        <div class="edit-photo-row">
+          <input type="file" id="edit-inline-file-${a.id}" accept="image/*" style="display:none;">
+          <button type="button" class="insert-photo-btn" id="edit-insert-photo-${a.id}">📷 Insert Photo Here</button>
+        </div>
+
+        <div class="actions">
+          <button class="save-btn" id="edit-save-${a.id}" onclick="saveEdit('${a.id}')">Save</button>
+          <button onclick="cancelEdit()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderList(){
   const statusEl = document.getElementById('status');
   const listEl = document.getElementById('articleList');
+  if(!allArticles.length){
+    statusEl.textContent = 'No articles submitted yet.';
+    listEl.innerHTML = '';
+    return;
+  }
+  statusEl.textContent = '';
+  listEl.innerHTML = allArticles.map(a => a.id === editingId ? renderEditForm(a) : renderArticle(a)).join('');
+  if(editingId) wireEditForm(editingId);
+}
+
+function wireEditForm(id){
+  const a = allArticles.find(x => x.id === id);
+  if(!a) return;
+
+  document.getElementById(`edit-title-${id}`).value = a.title;
+  document.getElementById(`edit-author-${id}`).value = a.author_name;
+  document.getElementById(`edit-body-${id}`).value = a.body;
+
+  document.getElementById(`edit-insert-photo-${id}`).addEventListener('click', () => {
+    document.getElementById(`edit-inline-file-${id}`).click();
+  });
+
+  document.getElementById(`edit-inline-file-${id}`).addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if(!file) return;
+    if(file.size > 5 * 1024 * 1024){
+      alert('That photo is over 5MB — please choose a smaller one.');
+      e.target.value = '';
+      return;
+    }
+
+    const btn = document.getElementById(`edit-insert-photo-${id}`);
+    btn.disabled = true;
+    btn.textContent = 'Uploading…';
+
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+    const path = `${crypto.randomUUID()}.${ext}`;
+    const { error } = await sb.storage.from('article-images').upload(path, file);
+
+    btn.disabled = false;
+    btn.textContent = '📷 Insert Photo Here';
+    e.target.value = '';
+
+    if(error){
+      alert('Could not upload that photo. Please try again.');
+      return;
+    }
+
+    const url = sb.storage.from('article-images').getPublicUrl(path).data.publicUrl;
+    editInlineImages.push(url);
+    const idx = editInlineImages.length - 1;
+
+    const textarea = document.getElementById(`edit-body-${id}`);
+    const token = `\n[[photo:${idx}]]\n`;
+    const start = textarea.selectionStart ?? textarea.value.length;
+    const end = textarea.selectionEnd ?? textarea.value.length;
+    textarea.value = textarea.value.slice(0, start) + token + textarea.value.slice(end);
+    textarea.focus();
+    const newPos = start + token.length;
+    textarea.setSelectionRange(newPos, newPos);
+  });
+}
+
+function startEdit(id){
+  const a = allArticles.find(x => x.id === id);
+  if(!a) return;
+  editingId = id;
+  editInlineImages = (a.inline_images || []).slice();
+  editRemoveHeaderImage = false;
+  renderList();
+}
+
+function removeHeaderImage(id){
+  editRemoveHeaderImage = true;
+  renderList();
+}
+
+function cancelEdit(){
+  editingId = null;
+  renderList();
+}
+
+async function saveEdit(id){
+  const title = document.getElementById(`edit-title-${id}`).value.trim();
+  const author_name = document.getElementById(`edit-author-${id}`).value.trim();
+  const body = document.getElementById(`edit-body-${id}`).value.trim();
+
+  if(!title || !author_name || !body){
+    alert('Title, author, and article text cannot be empty.');
+    return;
+  }
+
+  const saveBtn = document.getElementById(`edit-save-${id}`);
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Saving…';
+
+  const original = allArticles.find(x => x.id === id);
+  let image_url = editRemoveHeaderImage ? null : original.image_url;
+
+  const fileInput = document.getElementById(`edit-header-file-${id}`);
+  const newHeaderFile = fileInput.files[0] || null;
+  if(newHeaderFile){
+    const ext = (newHeaderFile.name.split('.').pop() || 'jpg').toLowerCase();
+    const path = `${crypto.randomUUID()}.${ext}`;
+    const { error: uploadError } = await sb.storage.from('article-images').upload(path, newHeaderFile);
+    if(uploadError){
+      alert('Could not upload the new header photo.');
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save';
+      return;
+    }
+    image_url = sb.storage.from('article-images').getPublicUrl(path).data.publicUrl;
+  }
+
+  const payload = { title, author_name, body, image_url };
+  if(editInlineImages.length) payload.inline_images = editInlineImages;
+
+  const { error } = await sb.from('ya_central_articles').update(payload).eq('id', id);
+
+  if(error){
+    alert('Something went wrong saving this article.');
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save';
+    return;
+  }
+
+  editingId = null;
+  loadArticles();
+}
+
+async function loadArticles(){
+  const statusEl = document.getElementById('status');
   const { data, error } = await sb
     .from('ya_central_articles')
     .select('*')
@@ -112,13 +319,8 @@ async function loadArticles(){
     statusEl.textContent = 'Could not load articles right now.';
     return;
   }
-  if(!data.length){
-    statusEl.textContent = 'No articles submitted yet.';
-    listEl.innerHTML = '';
-    return;
-  }
-  statusEl.textContent = '';
-  listEl.innerHTML = data.map(renderArticle).join('');
+  allArticles = data;
+  renderList();
 }
 
 function copyLink(id){

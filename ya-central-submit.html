@@ -57,6 +57,15 @@
   .form-msg{font-size:13.5px; margin-top:10px; display:none;}
   .form-msg.success{color:#2E8B5F; display:block;}
   .form-msg.error{color:#B54545; display:block;}
+
+  .insert-photo-row{margin:-8px 0 16px;}
+  .insert-photo-btn{
+    background:#fff; color:#5B4FC7; border:1px solid rgba(91,79,199,0.35); border-radius:7px;
+    padding:7px 14px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit;
+  }
+  .insert-photo-btn:hover{background:rgba(91,79,199,0.06);}
+  .insert-photo-btn:disabled{opacity:0.6; cursor:not-allowed;}
+  .insert-photo-hint{font-size:12px; color:rgba(28,26,46,0.45); margin:6px 0 0;}
 </style>
 </head>
 <body>
@@ -82,6 +91,12 @@
       <label for="f-body">Article</label>
       <textarea id="f-body" required maxlength="50000"></textarea>
 
+      <div class="insert-photo-row">
+        <input type="file" id="f-inline-image" accept="image/*" style="display:none;">
+        <button type="button" id="insertPhotoBtn" class="insert-photo-btn">📷 Insert Photo Here</button>
+        <p class="insert-photo-hint">Puts your cursor's place in the text, then drops in a photo marker — it'll show up as a real photo once published. Place your cursor where you want it first.</p>
+      </div>
+
       <!-- honeypot field: real visitors never see or fill this -->
       <div class="hp" aria-hidden="true">
         <label for="f-website">Website</label>
@@ -100,6 +115,53 @@ const SUPABASE_URL = 'https://cvsoakweuphcyfiftjrg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_3by5ruSlQofvNu_TXcSgHw_ZKMxbNNZ';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+let inlineImages = [];
+
+document.getElementById('insertPhotoBtn').addEventListener('click', () => {
+  document.getElementById('f-inline-image').click();
+});
+
+document.getElementById('f-inline-image').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if(!file) return;
+
+  if(file.size > 5 * 1024 * 1024){
+    alert('That photo is over 5MB — please choose a smaller one.');
+    e.target.value = '';
+    return;
+  }
+
+  const btn = document.getElementById('insertPhotoBtn');
+  btn.disabled = true;
+  btn.textContent = 'Uploading…';
+
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+  const path = `${crypto.randomUUID()}.${ext}`;
+  const { error } = await sb.storage.from('article-images').upload(path, file);
+
+  btn.disabled = false;
+  btn.textContent = '📷 Insert Photo Here';
+  e.target.value = '';
+
+  if(error){
+    alert('Could not upload that photo. Please try again.');
+    return;
+  }
+
+  const url = sb.storage.from('article-images').getPublicUrl(path).data.publicUrl;
+  inlineImages.push(url);
+  const idx = inlineImages.length - 1;
+
+  const textarea = document.getElementById('f-body');
+  const token = `\n[[photo:${idx}]]\n`;
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? textarea.value.length;
+  textarea.value = textarea.value.slice(0, start) + token + textarea.value.slice(end);
+  textarea.focus();
+  const newPos = start + token.length;
+  textarea.setSelectionRange(newPos, newPos);
+});
+
 document.getElementById('articleForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const msgEl = document.getElementById('formMsg');
@@ -110,6 +172,7 @@ document.getElementById('articleForm').addEventListener('submit', async (e) => {
     msgEl.className = 'form-msg success';
     msgEl.textContent = 'Thanks! Your article was submitted.';
     e.target.reset();
+    inlineImages = [];
     return;
   }
 
@@ -148,7 +211,9 @@ document.getElementById('articleForm').addEventListener('submit', async (e) => {
     image_url = sb.storage.from('article-images').getPublicUrl(path).data.publicUrl;
   }
 
-  const { error } = await sb.from('ya_central_articles').insert([{ title, author_name, image_url, body }]);
+  const payload = { title, author_name, image_url, body };
+  if(inlineImages.length) payload.inline_images = inlineImages;
+  const { error } = await sb.from('ya_central_articles').insert([payload]);
 
   btn.disabled = false;
   btn.textContent = 'Publish Article';
@@ -162,6 +227,7 @@ document.getElementById('articleForm').addEventListener('submit', async (e) => {
   msgEl.className = 'form-msg success';
   msgEl.textContent = 'Published! It\'s now live on the articles page.';
   e.target.reset();
+  inlineImages = [];
 });
 </script>
 </body>

@@ -41,7 +41,7 @@
   }
   .card:hover{transform:translateY(-3px); box-shadow:0 10px 24px rgba(28,26,46,0.12);}
   .card-thumb{
-    width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#EFE9DA;
+    width:100%; aspect-ratio:4/3; object-fit:contain; display:block; background:#EFE9DA;
   }
   .card-thumb-fallback{
     width:100%; aspect-ratio:4/3; display:flex; align-items:center; justify-content:center;
@@ -130,6 +130,20 @@ function escapeHtml(str){
   return d.innerHTML;
 }
 
+// Replaces [[photo:N]] markers (dropped in by the submit form's "Insert Photo"
+// button) with the actual uploaded image at that position in the article text.
+function renderBodyHtml(body, inlineImages){
+  inlineImages = inlineImages || [];
+  return body.split(/(\[\[photo:\d+\]\])/g).map(part => {
+    const m = part.match(/^\[\[photo:(\d+)\]\]$/);
+    if(m){
+      const url = inlineImages[Number(m[1])];
+      return url ? `<img src="${escapeHtml(url)}" alt="" style="max-width:100%;border-radius:8px;margin:14px 0;display:block;">` : '';
+    }
+    return escapeHtml(part);
+  }).join('');
+}
+
 function renderCard(a, idx){
   const thumb = a.image_url
     ? `<img class="card-thumb" src="${escapeHtml(a.image_url)}" alt="" onerror="this.outerHTML='<div class=&quot;card-thumb-fallback&quot;>&#128214;</div>';">`
@@ -149,7 +163,7 @@ function openArticle(idx, pushUrl = true){
   const a = articles[idx];
   document.getElementById('modalTitle').textContent = a.title;
   document.getElementById('modalMeta').textContent = a.author_name;
-  document.getElementById('modalText').textContent = a.body;
+  document.getElementById('modalText').innerHTML = renderBodyHtml(a.body, a.inline_images);
 
   const img = document.getElementById('modalImage');
   if(a.image_url){
