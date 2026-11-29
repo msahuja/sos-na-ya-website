@@ -18,7 +18,7 @@
   .wrap{max-width:1140px;margin:0 auto;padding:0 20px;}
 
   .page-header{margin-bottom:28px; display:flex; align-items:flex-start; gap:16px;}
-  .page-header .logo{width:44px; height:44px; flex-shrink:0; margin-top:2px;}
+  .page-header .logo{width:44px; height:44px; object-fit:contain; flex-shrink:0; margin-top:2px;}
   .page-header .kicker{
     display:inline-flex; align-items:center; gap:7px;
     font-size:12px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase;
@@ -93,7 +93,7 @@
 <div class="wrap">
 
   <div class="page-header">
-    <img class="logo" src="sos-logo.png" alt="SOS logo">
+    <img class="logo" src="sos-logo.png" alt="SOS logo" style="width:44px;height:44px;object-fit:contain;flex-shrink:0;">
     <div>
       <div class="kicker"><span class="dot"></span>YA Central</div>
       <h1>Articles</h1>
