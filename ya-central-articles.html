@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YA Central Articles</title>
+<link rel="icon" type="image/png" href="sos-logo.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <style>
   *{box-sizing:border-box;}
@@ -16,7 +17,8 @@
   }
   .wrap{max-width:1140px;margin:0 auto;padding:0 20px;}
 
-  .page-header{margin-bottom:28px;}
+  .page-header{margin-bottom:28px; display:flex; align-items:flex-start; gap:16px;}
+  .page-header .logo{width:44px; height:44px; flex-shrink:0; margin-top:2px;}
   .page-header .kicker{
     display:inline-flex; align-items:center; gap:7px;
     font-size:12px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase;
@@ -91,9 +93,12 @@
 <div class="wrap">
 
   <div class="page-header">
-    <div class="kicker"><span class="dot"></span>YA Central</div>
-    <h1>Articles</h1>
-    <p>Reflections, stories, and updates from young adults across North America.</p>
+    <img class="logo" src="sos-logo.png" alt="SOS logo">
+    <div>
+      <div class="kicker"><span class="dot"></span>YA Central</div>
+      <h1>Articles</h1>
+      <p>Reflections, stories, and updates from young adults across North America.</p>
+    </div>
   </div>
 
   <div id="articleList" class="grid"></div>
