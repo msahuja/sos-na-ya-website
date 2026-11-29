@@ -92,6 +92,7 @@ function renderArticle(a){
       <h3>${escapeHtml(a.title)}</h3>
       <div class="body">${escapeHtml(a.body)}</div>
       <div class="actions">
+        <button onclick="copyLink('${a.id}')">Copy Link</button>
         <button onclick="toggleHidden('${a.id}', ${!a.hidden})">${a.hidden ? 'Unhide' : 'Hide'}</button>
         <button class="danger" onclick="deleteArticle('${a.id}')">Delete</button>
       </div>
@@ -118,6 +119,11 @@ async function loadArticles(){
   }
   statusEl.textContent = '';
   listEl.innerHTML = data.map(renderArticle).join('');
+}
+
+function copyLink(id){
+  const url = `${window.location.origin}${window.location.pathname.replace('ya-central-admin.html', 'ya-central-articles.html')}?id=${id}`;
+  navigator.clipboard.writeText(url).then(() => alert('Link copied:\n' + url));
 }
 
 async function toggleHidden(id, newHidden){

@@ -109,8 +109,13 @@
   .modal-close:hover{opacity:0.7;}
   .modal img{width:100%; max-height:420px; object-fit:cover; display:block;}
   .modal-body-content{padding:22px;}
-  .modal-meta{font-size:12.5px; color:rgba(28,26,46,0.5); margin-bottom:14px;}
+  .modal-meta{font-size:12.5px; color:rgba(28,26,46,0.5); margin-bottom:4px;}
   .modal-text{font-size:15px; line-height:1.7; color:rgba(28,26,46,0.82); white-space:pre-wrap;}
+  .copy-link-btn{
+    background:none; border:none; padding:0; margin-bottom:16px; font-family:inherit;
+    font-size:12.5px; font-weight:700; color:#5B4FC7; cursor:pointer;
+  }
+  .copy-link-btn:hover{text-decoration:underline;}
 </style>
 </head>
 <body>
@@ -162,6 +167,7 @@
     <img id="modalImage" style="display:none;">
     <div class="modal-body-content">
       <div class="modal-meta" id="modalMeta"></div>
+      <button type="button" id="copyLinkBtn" class="copy-link-btn">Copy link to this article</button>
       <div class="modal-text" id="modalText"></div>
     </div>
   </div>
@@ -173,15 +179,12 @@ const SUPABASE_KEY = 'sb_publishable_3by5ruSlQofvNu_TXcSgHw_ZKMxbNNZ';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let articles = [];
+const PAGE_URL = window.location.origin + window.location.pathname;
 
 function escapeHtml(str){
   const d = document.createElement('div');
   d.textContent = str;
   return d.innerHTML;
-}
-
-function fmtDate(iso){
-  return new Date(iso).toLocaleDateString('en-US', {month:'long', day:'numeric', year:'numeric'});
 }
 
 function renderCard(a, idx){
@@ -193,16 +196,16 @@ function renderCard(a, idx){
       ${thumb}
       <div class="card-body">
         <h3 class="card-title">${escapeHtml(a.title)}</h3>
-        <div class="card-meta">${escapeHtml(a.author_name)} &middot; ${fmtDate(a.created_at)}</div>
+        <div class="card-meta">${escapeHtml(a.author_name)}</div>
       </div>
     </div>
   `;
 }
 
-function openArticle(idx){
+function openArticle(idx, pushUrl = true){
   const a = articles[idx];
   document.getElementById('modalTitle').textContent = a.title;
-  document.getElementById('modalMeta').textContent = `${a.author_name} · ${fmtDate(a.created_at)}`;
+  document.getElementById('modalMeta').textContent = a.author_name;
   document.getElementById('modalText').textContent = a.body;
 
   const img = document.getElementById('modalImage');
@@ -214,18 +217,51 @@ function openArticle(idx){
   }
 
   document.getElementById('modalBackdrop').classList.add('open');
+  if(pushUrl) history.pushState({ articleId: a.id }, '', `${PAGE_URL}?id=${a.id}`);
 }
 
-function closeArticle(){
+// Finds an article by id even if it's hidden (not in the loaded grid) --
+// this is what makes an unlisted article's link still work for whoever has it.
+async function openArticleById(id, pushUrl = true){
+  let idx = articles.findIndex(x => x.id === id);
+  if(idx < 0){
+    const { data, error } = await sb.from('ya_central_articles').select('*').eq('id', id).single();
+    if(error || !data) return;
+    articles.push(data);
+    idx = articles.length - 1;
+  }
+  openArticle(idx, pushUrl);
+}
+
+function closeArticle(pushUrl = true){
   document.getElementById('modalBackdrop').classList.remove('open');
+  if(pushUrl) history.pushState({}, '', PAGE_URL);
 }
 
-document.getElementById('modalClose').addEventListener('click', closeArticle);
+document.getElementById('modalClose').addEventListener('click', () => closeArticle());
 document.getElementById('modalBackdrop').addEventListener('click', (e) => {
   if(e.target.id === 'modalBackdrop') closeArticle();
 });
 document.addEventListener('keydown', (e) => {
   if(e.key === 'Escape') closeArticle();
+});
+document.getElementById('copyLinkBtn').addEventListener('click', () => {
+  const id = new URLSearchParams(location.search).get('id');
+  if(!id) return;
+  navigator.clipboard.writeText(`${PAGE_URL}?id=${id}`).then(() => {
+    const btn = document.getElementById('copyLinkBtn');
+    const original = btn.textContent;
+    btn.textContent = 'Link copied!';
+    setTimeout(() => { btn.textContent = original; }, 1500);
+  });
+});
+window.addEventListener('popstate', () => {
+  const id = new URLSearchParams(location.search).get('id');
+  if(id){
+    openArticleById(id, false);
+  } else {
+    closeArticle(false);
+  }
 });
 
 async function loadArticles(){
@@ -316,7 +352,11 @@ document.getElementById('articleForm').addEventListener('submit', async (e) => {
   loadArticles();
 });
 
-loadArticles();
+(async function init(){
+  await loadArticles();
+  const id = new URLSearchParams(location.search).get('id');
+  if(id) openArticleById(id, false);
+})();
 </script>
 </body>
 </html>
