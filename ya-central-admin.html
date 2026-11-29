@@ -118,9 +118,11 @@ function renderBodyHtml(body, inlineImages){
   }).join('');
 }
 
-function renderArticle(a){
+function renderArticle(a, idx){
   const img = a.image_url ? `<img src="${escapeHtml(a.image_url)}" alt="" onerror="this.style.display='none';">` : '';
   const hiddenTag = a.hidden ? '<span class="hidden-tag">Hidden</span>' : '';
+  const isFirst = idx === 0;
+  const isLast = idx === allArticles.length - 1;
   return `
     <div class="article ${a.hidden ? 'is-hidden' : ''}" data-id="${a.id}">
       ${img}
@@ -128,6 +130,8 @@ function renderArticle(a){
       <h3>${escapeHtml(a.title)}</h3>
       <div class="body">${renderBodyHtml(a.body, a.inline_images)}</div>
       <div class="actions">
+        <button onclick="moveArticle('${a.id}','up')" ${isFirst ? 'disabled' : ''}>&uarr; Move Up</button>
+        <button onclick="moveArticle('${a.id}','down')" ${isLast ? 'disabled' : ''}>&darr; Move Down</button>
         <button onclick="startEdit('${a.id}')">Edit</button>
         <button onclick="copyLink('${a.id}')">Copy Link</button>
         <button onclick="toggleHidden('${a.id}', ${!a.hidden})">${a.hidden ? 'Unhide' : 'Hide'}</button>
@@ -184,8 +188,22 @@ function renderList(){
     return;
   }
   statusEl.textContent = '';
-  listEl.innerHTML = allArticles.map(a => a.id === editingId ? renderEditForm(a) : renderArticle(a)).join('');
+  listEl.innerHTML = allArticles.map((a, idx) => a.id === editingId ? renderEditForm(a) : renderArticle(a, idx)).join('');
   if(editingId) wireEditForm(editingId);
+}
+
+async function moveArticle(id, direction){
+  const idx = allArticles.findIndex(x => x.id === id);
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if(idx < 0 || swapIdx < 0 || swapIdx >= allArticles.length) return;
+
+  const a = allArticles[idx];
+  const b = allArticles[swapIdx];
+
+  await sb.from('ya_central_articles').update({ sort_order: b.sort_order }).eq('id', a.id);
+  await sb.from('ya_central_articles').update({ sort_order: a.sort_order }).eq('id', b.id);
+
+  loadArticles();
 }
 
 function wireEditForm(id){
@@ -313,7 +331,7 @@ async function loadArticles(){
   const { data, error } = await sb
     .from('ya_central_articles')
     .select('*')
-    .order('created_at', { ascending: false });
+    .order('sort_order', { ascending: false });
 
   if(error){
     statusEl.textContent = 'Could not load articles right now.';
