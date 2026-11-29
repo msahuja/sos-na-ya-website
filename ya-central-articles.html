@@ -254,6 +254,16 @@ async function loadArticles(){
   const id = new URLSearchParams(location.search).get('id');
   if(id) openArticleById(id, false);
 })();
+
+function sendHeight(){
+  var h = document.body.scrollHeight;
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: 'ya-central-articles-height', height: h }, '*');
+  }
+}
+window.addEventListener('load', sendHeight);
+window.addEventListener('resize', sendHeight);
+if (window.ResizeObserver) { new ResizeObserver(sendHeight).observe(document.body); }
 </script>
 </body>
 </html>
